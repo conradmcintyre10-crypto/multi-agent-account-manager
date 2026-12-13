@@ -1,0 +1,99 @@
+name: Build iOS IPA (avatar + liquid glass)
+
+# This repository holds only the modified files (overlay) on top of
+# ldjx7/multi-agent-account-manager v0.7.0 (cd2d411), Apache-2.0.
+# The workflow clones the pinned upstream commit, applies the overlay,
+# and builds the unsigned iOS IPA on a macOS runner.
+
+on:
+  push:
+    branches: ["main", "avatar-liquid-glass"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    name: iOS (Unsigned IPA)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+      UPSTREAM_REPO: https://github.com/ldjx7/multi-agent-account-manager.git
+      UPSTREAM_SHA: cd2d411
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: overlay
+          persist-credentials: false
+      - name: Clone pinned upstream and apply overlay
+        run: |
+          git clone "$UPSTREAM_REPO" build
+          cd build
+          git checkout "$UPSTREAM_SHA"
+          cd ..
+          for f in \
+            src/main.ts \
+            src/styles.css \
+            src/types.ts \
+            src-tauri/src/group_transport.rs \
+            src-tauri/src/lib.rs \
+            src-tauri/src/session_manager.rs \
+            src-tauri/src/storage.rs \
+            src-tauri/src/sync_bundle.rs; do
+            cp "overlay/$f" "build/$f"
+            echo "overlay: $f"
+          done
+          cd build && git diff --stat
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: build/package-lock.json
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: build/src-tauri/mobile-sing-box/go.sum
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./build/src-tauri -> target
+      - name: Ensure iOS CLI dependencies
+        run: |
+          for pkg in xcodegen libimobiledevice cocoapods; do
+            brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
+          done
+      - name: Install frontend deps and typecheck/build
+        working-directory: build
+        run: |
+          npm ci
+          npm run build
+      - name: Build unsigned iOS IPA
+        working-directory: build
+        run: bash scripts/build-ios-ipa.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-unsigned-ipa-avatar-glass
+          path: build/src-tauri/target/ios/account-manager-ios-unsigned.ipa
+          if-no-files-found: error
+      - name: Publish IPA to build release
+        working-directory: overlay
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ipa="../build/src-tauri/target/ios/account-manager-ios-unsigned.ipa"
+          shasum -a 256 "$ipa"
+          ls -lh "$ipa"
+          if gh release view avatar-glass-build >/dev/null 2>&1; then
+            gh release upload avatar-glass-build "$ipa" --clobber
+          else
+            gh release create avatar-glass-build "$ipa" \
+              --target "$GITHUB_SHA" \
+              --title "叠号 avatar + liquid glass build" \
+              --notes "Unsigned iOS IPA: upstream ldjx7/multi-agent-account-manager $UPSTREAM_SHA + avatar/liquid-glass overlay ($GITHUB_SHA). Sign with your own certificate before installing."
+          fi
