@@ -129,6 +129,20 @@ async fn rename_account(
 }
 
 #[tauri::command]
+async fn set_manual_avatar(
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  provider_id: String,
+  uuid: String,
+  manual_avatar_url: Option<String>,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以设置头像".to_string());
+  }
+  mgr.set_manual_avatar(&provider_id, &uuid, manual_avatar_url).await
+}
+
+#[tauri::command]
 async fn copy_account_cookie(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -3061,6 +3075,7 @@ pub fn run() {
       select_provider,
       add_account,
       rename_account,
+      set_manual_avatar,
       test_account_proxy,
       update_relay_proxy_settings,
       fetch_subscription_nodes,

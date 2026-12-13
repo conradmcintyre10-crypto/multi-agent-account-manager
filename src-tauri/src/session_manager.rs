@@ -8207,6 +8207,7 @@ impl SessionManager {
         proxy_session_nonce: None,
         timezone,
         avatar_url: None,
+        manual_avatar_url: None,
         quota_text: None,
         quota_percent: None,
         quota_detail: None,
@@ -13497,6 +13498,49 @@ impl SessionManager {
     } else {
       self.refresh_cue_account_status(app, &key.uuid).await
     }
+  }
+
+  /// Set or clear the user-uploaded avatar for an account or external agent.
+  /// `manual_avatar_url = None` resets back to the auto-detected avatar.
+  pub async fn set_manual_avatar(
+    &self,
+    raw_provider: &str,
+    raw_uuid: &str,
+    manual_avatar_url: Option<String>,
+  ) -> Result<ManagerSnapshot, String> {
+    let provider_id = ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
+    let uuid = normalize_uuid(raw_uuid).ok_or_else(|| "无效的账号 UUID".to_string())?;
+    let cleaned = match manual_avatar_url {
+      Some(v) => {
+        let v = v.trim().to_string();
+        if !v.starts_with("data:image/") || v.len() >= 480_000 {
+          return Err("头像图片无效或过大".to_string());
+        }
+        Some(v)
+      }
+      None => None,
+    };
+    let mut locked = self.inner.lock().await;
+    if provider_id.is_external() {
+      let ext = locked
+        .store
+        .external_agents
+        .iter_mut()
+        .find(|e| e.id == uuid)
+        .ok_or_else(|| "未找到对应的外部成员".to_string())?;
+      ext.manual_avatar_url = cleaned;
+    } else {
+      let acc = locked
+        .store
+        .accounts
+        .iter_mut()
+        .find(|a| a.provider_id == provider_id && a.uuid == uuid)
+        .ok_or_else(|| "未找到对应的账号记录".to_string())?;
+      acc.manual_avatar_url = cleaned;
+    }
+    save_store_atomic(&locked.store_path, &locked.store)?;
+    self.mark_store_dirty();
+    Ok(Self::snapshot_from_locked(&locked))
   }
 
   pub async fn set_account_lightweight_chat(
@@ -19257,6 +19301,9 @@ impl SessionManager {
           if existing.avatar_url.is_none() && incoming.avatar_url.is_some() {
             existing.avatar_url = incoming.avatar_url;
           }
+          if incoming.manual_avatar_url.is_some() {
+            existing.manual_avatar_url = incoming.manual_avatar_url;
+          }
           if incoming.lightweight_chat && !existing.provider_id.is_dot() {
             existing.lightweight_chat = true;
           }
@@ -19409,6 +19456,9 @@ impl SessionManager {
               .host_device_name
               .map(|s| s.trim().to_string())
               .filter(|s| !s.is_empty()),
+            manual_avatar_url: ext
+              .manual_avatar_url
+              .filter(|s| s.starts_with("data:image/") && s.len() < 480_000),
           }
         } else {
           let Ok(mut norm) = group_transport::normalize_external_agent_input(
@@ -19431,6 +19481,9 @@ impl SessionManager {
           if !crate::protocol_client::is_safe_public_url(&norm.base_url, true) {
             continue;
           }
+          norm.manual_avatar_url = ext
+            .manual_avatar_url
+            .filter(|v| v.starts_with("data:image/") && v.len() < 480_000);
           if norm.requires_host_binding() {
             norm.host_device_id = ext
               .host_device_id
@@ -19472,6 +19525,12 @@ impl SessionManager {
             }
             if existing.enable_computer_use != validated.enable_computer_use {
               existing.enable_computer_use = validated.enable_computer_use;
+              changed_ext = true;
+            }
+            if validated.manual_avatar_url.is_some()
+              && existing.manual_avatar_url != validated.manual_avatar_url
+            {
+              existing.manual_avatar_url = validated.manual_avatar_url;
               changed_ext = true;
             }
             if changed_ext {
@@ -26486,7 +26545,10 @@ impl SessionManager {
     }
 
     if let Some(av) = avatar_opt {
-      if av.starts_with("data:image/") && av.len() < 480_000 && target.avatar_url.as_ref() != Some(&av) {
+      let av = av.trim().to_string();
+      let valid_auto_avatar = (av.starts_with("data:image/") && av.len() < 480_000)
+        || (av.starts_with("https://") && av.len() < 2048 && !av.contains(char::is_whitespace));
+      if valid_auto_avatar && target.avatar_url.as_ref() != Some(&av) {
         target.avatar_url = Some(av);
         changed = true;
       }
@@ -27747,6 +27809,9 @@ impl SessionManager {
       created_at,
     )?;
 
+    if let Some(pos) = existing_pos {
+      record.manual_avatar_url = locked.store.external_agents[pos].manual_avatar_url.clone();
+    }
     let local_dev_id = locked.store.settings.webdav.ensure_device_id();
     let existing_remote = existing_pos.and_then(|pos| {
       let ex = &locked.store.external_agents[pos];
@@ -36281,6 +36346,7 @@ mod tests {
       proxy_session_nonce: None,
       timezone: None,
       avatar_url: None,
+      manual_avatar_url: None,
       quota_text: None,
       quota_percent: None,
       quota_detail: None,

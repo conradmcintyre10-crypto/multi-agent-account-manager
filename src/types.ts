@@ -376,6 +376,7 @@ export interface AccountRecord {
   proxySessionNonce?: string | null;
   timezone: string | null;
   avatarUrl: string | null;
+  manualAvatarUrl?: string | null;
   quotaText: string | null;
   quotaPercent: number | null;
   quotaDetail: QuotaDetail | null;
@@ -441,6 +442,7 @@ export interface ExternalAgentRecord {
   enableComputerUse?: boolean;
   hostDeviceId?: string | null;
   hostDeviceName?: string | null;
+  manualAvatarUrl?: string | null;
 }
 
 export interface SiteAdapterConfig {

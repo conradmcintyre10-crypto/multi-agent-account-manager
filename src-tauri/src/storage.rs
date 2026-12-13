@@ -747,6 +747,9 @@ pub struct AccountRecord {
   pub timezone: Option<String>,
   #[serde(default)]
   pub avatar_url: Option<String>,
+  /// User-uploaded avatar (data URL) that overrides the auto-detected one.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub manual_avatar_url: Option<String>,
   #[serde(default)]
   pub quota_text: Option<String>,
   #[serde(default)]
@@ -868,6 +871,9 @@ pub struct ExternalAgentRecord {
   pub host_device_id: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub host_device_name: Option<String>,
+  /// User-uploaded avatar (data URL); external agents have no auto avatar.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub manual_avatar_url: Option<String>,
 }
 
 impl ExternalAgentRecord {
@@ -1518,6 +1524,12 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty());
+      let manual_avatar_url = item_obj
+        .get("manualAvatarUrl")
+        .or_else(|| item_obj.get("manual_avatar_url"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .filter(|s| s.starts_with("data:image/") && s.len() < 480_000);
       let auth_state = item_obj
         .get("authState")
         .or_else(|| item_obj.get("auth_state"))
@@ -1633,6 +1645,7 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         proxy_session_nonce,
         timezone,
         avatar_url,
+        manual_avatar_url,
         quota_text,
         quota_percent,
         quota_detail,
@@ -2229,6 +2242,12 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
+      let manual_avatar_url = ext_obj
+        .get("manualAvatarUrl")
+        .or_else(|| ext_obj.get("manual_avatar_url"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .filter(|s| s.starts_with("data:image/") && s.len() < 480_000);
       external_agents.push(ExternalAgentRecord {
         id: ext_id,
         kind,
@@ -2245,6 +2264,7 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         enable_computer_use,
         host_device_id,
         host_device_name,
+        manual_avatar_url,
       });
     }
   }
