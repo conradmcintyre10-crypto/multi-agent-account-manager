@@ -385,12 +385,41 @@ pub async fn fetch_account_status(
     .map(str::trim)
     .filter(|s| !s.is_empty())
     .map(ToString::to_string);
-  let avatar_url = data
+  let avatar_remote = data
     .get("avatar_url")
+    .or_else(|| data.get("avatarUrl"))
+    .or_else(|| data.get("avatar"))
     .and_then(|v| v.as_str())
     .map(str::trim)
     .filter(|s| s.starts_with("https://") || s.starts_with("http://"))
     .map(ToString::to_string);
+  // Download to a data URL: the remote CDN URL may not load in the manager
+  // UI webview (hotlink/auth), which rendered as a blank tile.
+  let avatar_url = match avatar_remote {
+    Some(remote) => {
+      let downloaded = async {
+        let resp = client
+          .get(&remote)
+          .headers(web_headers(cookie_header))
+          .send()
+          .await
+          .ok()?;
+        if !resp.status().is_success() {
+          return None;
+        }
+        let ctype = resp
+          .headers()
+          .get(CONTENT_TYPE)
+          .and_then(|v| v.to_str().ok())
+          .map(ToString::to_string);
+        let bytes = resp.bytes().await.ok()?;
+        crate::protocol_dot::encode_avatar_data_url(ctype.as_deref(), &bytes)
+      }
+      .await;
+      downloaded.or(Some(remote))
+    }
+    None => None,
+  };
 
   let quota_url =
     format!("{XIAODOU_API_ORIGIN}/alice/commerce/sale/subscription/quota/summary/?aid={XIAODOU_AID}");

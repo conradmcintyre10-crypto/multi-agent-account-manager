@@ -1101,7 +1101,10 @@ const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
     };
 
     window.__maamRefreshIdentity = async () => {
-      if (!isPrimaryHost || window.__maamApiEmail || window.__maamIdFetchDone || window.__maamIdFetchInflight) return;
+      if (!isPrimaryHost || window.__maamIdFetchInflight) return;
+      if (window.__maamApiEmail && (window.__maamApiAvatar || window.__maamAvatarData)) return;
+      if (window.__maamIdFetchDone && Date.now() - (window.__maamIdFetchAt || 0) < 30000) return;
+      window.__maamIdFetchAt = Date.now();
       window.__maamIdFetchInflight = true;
       try {
         const fetchFn = typeof origFetch === 'function' ? origFetch : window.fetch;
@@ -1251,11 +1254,15 @@ const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
           }
         }
       }
-      if (typeof node.avatar_url === 'string' && node.avatar_url.startsWith('http')) {
-        window.__maamApiAvatar = node.avatar_url;
-      }
-      if (typeof node.picture === 'string' && node.picture.startsWith('http')) {
-        window.__maamApiAvatar = node.picture;
+      for (const ak of ['avatar_url','avatarUrl','profile_pic_url','profilePictureUrl','profile_picture_url','profilePicture','avatar','picture','image_url','imageUrl','photo_url','photoUrl','head_url','headUrl','icon_url']) {
+        const av = node[ak];
+        if (typeof av === 'string') {
+          let v = av.trim().replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
+          if (v.startsWith('//')) v = 'https:' + v;
+          if ((v.startsWith('https://') || v.startsWith('data:image/')) && v.length < 480000 && !/\s/.test(v)) {
+            window.__maamApiAvatar = v;
+          }
+        }
       }
       let nextSkipSub = Boolean(skipSub);
       if (!nextSkipSub) {
@@ -1300,7 +1307,16 @@ const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
           recordApiName(nm[1]);
         }
       }
-      if (!/percent_used|percentUsed|quota_status|quotaStatus|usage_row_value_label|usageRowValueLabel|topup_balance|topupBalance|remaining_credits|credit_balance|out_of_credits|UNLIMITED|email|credits|allowance|balance|usage|tokens|billing|subscription|harkTokens|dailyLimit|dailyUsed|poolLimit|poolUsed|dailyResetsAt|poolResetsAt|meters|displayName|display_name/i.test(txt)) return;
+      if (/avatar|profile_pic|profilePicture|picture|photo_url|image_url/i.test(txt)) {
+        const avRe = /\\?"(?:avatar_url|avatarUrl|profile_pic_url|profilePictureUrl|profile_picture_url|profilePicture|avatar|picture|image_url|imageUrl|photo_url|photoUrl|head_url|headUrl)\\?"\s*:\s*\\?"((?:https?:)?\/\/[^"\\\s]+|data:image\/[^"\\\s]+)\\?"/g;
+        let am;
+        while ((am = avRe.exec(txt)) !== null) {
+          let v = am[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
+          if (v.startsWith('//')) v = 'https:' + v;
+          if ((v.startsWith('https://') || v.startsWith('data:image/')) && v.length < 480000) window.__maamApiAvatar = v;
+        }
+      }
+      if (!/percent_used|percentUsed|quota_status|quotaStatus|usage_row_value_label|usageRowValueLabel|topup_balance|topupBalance|remaining_credits|credit_balance|out_of_credits|UNLIMITED|email|credits|allowance|balance|usage|tokens|billing|subscription|harkTokens|dailyLimit|dailyUsed|poolLimit|poolUsed|dailyResetsAt|poolResetsAt|meters|displayName|display_name|avatar|profile/i.test(txt)) return;
       try {
         inspectNode(JSON.parse(txt), 0, false);
         return;
@@ -2235,7 +2251,26 @@ const IDENTITY_PROBE_JS: &str = r#"(() => {
           return dataUrl;
         }
       } catch (_) {}
-      return window.__maamApiAvatar || window.__maamAvatarData || '';
+      const apiAvatar = window.__maamApiAvatar || '';
+      const fetchSrc = srcKey && (srcKey.startsWith('https://') || srcKey.startsWith('blob:')) ? srcKey : apiAvatar;
+      if (fetchSrc && (fetchSrc.startsWith('https://') || fetchSrc.startsWith('blob:')) && window.__maamAvatarFetchKey !== fetchSrc) {
+        window.__maamAvatarFetchKey = fetchSrc;
+        fetch(fetchSrc, { credentials: 'include' }).then((r) => (r && r.ok ? r.blob() : null)).then((blob) => {
+          if (!blob || blob.size > 340000 || !(blob.type || '').startsWith('image/')) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const du = String(reader.result || '');
+            if (du.startsWith('data:image/') && du.length < 480000) {
+              window.__maamAvatarKey = srcKey;
+              window.__maamAvatarData = du;
+            }
+          };
+          reader.readAsDataURL(blob);
+        }).catch(() => {});
+      }
+      if (apiAvatar) return apiAvatar;
+      if (window.__maamAvatarData) return window.__maamAvatarData;
+      return srcKey && srcKey.startsWith('https://') ? srcKey : '';
     };
 
     const extractQuota = () => {
@@ -2335,7 +2370,7 @@ const IDENTITY_PROBE_JS: &str = r#"(() => {
     const avatar = extractAvatar();
     const quota = extractQuota();
     if (isPrimary) {
-      if (!window.__maamApiEmail && typeof window.__maamRefreshIdentity === 'function') {
+      if ((!window.__maamApiEmail || (!window.__maamApiAvatar && !window.__maamAvatarData)) && typeof window.__maamRefreshIdentity === 'function') {
         window.__maamRefreshIdentity();
       }
       if (window.__maamAutoApprove === true && typeof window.__maamScanAutoApprove === 'function') {
@@ -2376,6 +2411,15 @@ const IDENTITY_PROBE_JS: &str = r#"(() => {
               if (nfEmails.length === 0) {
                 const gm = chunkStr.match(re);
                 if (gm) nfEmails.push(...gm);
+              }
+            }
+            if (!window.__maamApiAvatar && chunkStr.length < 240000 && /avatar|profile_pic|picture|photo/i.test(chunkStr)) {
+              const avRe = /\\?"(?:avatar_url|avatarUrl|profile_pic_url|profilePictureUrl|profile_picture_url|profilePicture|avatar|picture|image_url|imageUrl|photo_url|photoUrl|head_url|headUrl)\\?"\s*:\s*\\?"((?:https?:)?\/\/[^"\\\s]+)\\?"/g;
+              let am;
+              while ((am = avRe.exec(chunkStr)) !== null) {
+                let v = am[1].replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
+                if (v.startsWith('//')) v = 'https:' + v;
+                if (v.startsWith('https://') && v.length < 2048) window.__maamApiAvatar = v;
               }
             }
             if (!nfName && chunkStr.length < 180000 && /user_id|userId|viewer|profile|account|email/i.test(chunkStr)) {

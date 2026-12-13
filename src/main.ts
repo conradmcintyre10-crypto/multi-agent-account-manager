@@ -2919,10 +2919,10 @@ function renderGroupAvatarGrid(
     .map((m) => {
       const meta = resolveMemberMeta(state, m);
       const avUrl = resolveMemberAvatarUrl(meta);
-      if (avUrl) {
-        return `<span class="wx-gg-cell"><img src="${escapeHtml(avUrl)}" alt="" /></span>`;
-      }
       const ch = Array.from((meta.alias || "A").trim())[0] || "A";
+      if (avUrl) {
+        return `<span class="wx-gg-cell">${avatarImgHtml(avUrl, ch.toUpperCase(), "wx-gg-img")}</span>`;
+      }
       const pid = m.providerId;
       const tone =
         pid === "cue"
@@ -3426,7 +3426,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
           <div class="wx-chat-avatar ${isAlertSub ? "warn" : ""}">
             ${(() => {
               const av = resolveAccountAvatarUrl(acc);
-              return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
+              return av ? avatarImgHtml(av, computeAvatarText(acc)) : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
             })()}
             <span class="wx-micro-badge">${renderProviderLogo(prov, "wx-micro-logo")}</span>
             ${unread > 0 ? renderUnreadBadgeHtml(unread) : renderPresencePip(presence)}
@@ -3487,7 +3487,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
       html: `
         <div class="wx-chat-row ${active ? "active" : ""} ${pinned ? "pinned" : ""}" data-desktop-ext-id="${escapeHtml(ext.id)}">
           <div class="wx-chat-avatar wx-ext-avatar">
-            ${ext.manualAvatarUrl ? `<img src="${escapeHtml(ext.manualAvatarUrl)}" alt="" class="wx-avatar-img" draggable="false" />` : `<span>${escapeHtml(Array.from(ext.name.trim())[0] || "A")}</span>`}
+            ${ext.manualAvatarUrl ? avatarImgHtml(ext.manualAvatarUrl, Array.from(ext.name.trim())[0] || "A") : `<span>${escapeHtml(Array.from(ext.name.trim())[0] || "A")}</span>`}
             ${active ? `<span class="wx-online-pip"></span>` : ""}
           </div>
           <div class="wx-chat-body">
@@ -3660,7 +3660,7 @@ function renderDesktopContactsTab(
                                 <div class="wx-contact-avatar ${isAlertSub ? "warn" : ""}">
                                   ${(() => {
                                     const av = resolveAccountAvatarUrl(acc);
-                                    return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
+                                    return av ? avatarImgHtml(av, computeAvatarText(acc)) : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
                                   })()}
                                   ${renderPresencePip(presence)}
                                 </div>
@@ -3727,7 +3727,7 @@ function renderDesktopContactsTab(
                         return `
                           <div class="wx-contact-row ${active ? "active" : ""}" data-desktop-ext-id="${escapeHtml(e.id)}">
                             <div class="wx-contact-avatar wx-ext-avatar">
-                              ${e.manualAvatarUrl ? `<img src="${escapeHtml(e.manualAvatarUrl)}" alt="" class="wx-avatar-img" draggable="false" />` : `<span>${escapeHtml(Array.from(e.name.trim())[0] || "A")}</span>`}
+                              ${e.manualAvatarUrl ? avatarImgHtml(e.manualAvatarUrl, Array.from(e.name.trim())[0] || "A") : `<span>${escapeHtml(Array.from(e.name.trim())[0] || "A")}</span>`}
                               ${active ? `<span class="wx-online-pip"></span>` : ""}
                             </div>
                             <div class="wx-contact-meta">
@@ -3901,7 +3901,7 @@ function renderDesktopPoolsTab(state: ManagerSnapshot, query: string): string {
                  .map(
                    (a) => `
                  <div class="wx-contact-row" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}">
-                   <div class="wx-contact-avatar">${(() => { const av = resolveAccountAvatarUrl(a); return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" draggable="false" />` : `<span>${escapeHtml(computeAvatarText(a))}</span>`; })()}</div>
+                   <div class="wx-contact-avatar">${(() => { const av = resolveAccountAvatarUrl(a); return av ? avatarImgHtml(av, computeAvatarText(a)) : `<span>${escapeHtml(computeAvatarText(a))}</span>`; })()}</div>
                    <div class="wx-contact-meta">
                      <div class="wx-contact-name">${escapeHtml(a.alias)}</div>
                      <div class="wx-contact-sub">${escapeHtml(a.proxyUrl || "")}</div>
@@ -4076,7 +4076,7 @@ function renderDesktopDetailDrawer(
                     <span class="wx-drawer-grid-avatar">
                       ${(() => {
                         const av = resolveAccountAvatarUrl(accRec);
-                        return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" />` : `<span>${escapeHtml(ch.toUpperCase())}</span>`;
+                        return av ? avatarImgHtml(av, ch.toUpperCase()) : `<span>${escapeHtml(ch.toUpperCase())}</span>`;
                       })()}
                       ${mPresence ? renderPresencePip(mPresence) : ""}
                     </span>
@@ -4690,6 +4690,15 @@ function resolveAccountAvatarUrl(
   return undefined;
 }
 
+/**
+ * Avatar <img> layered over its letter tile: if the image fails to load
+ * (hotlink/CORS/auth-required remote URL), onerror removes it and the
+ * letter underneath shows instead of a blank tile.
+ */
+function avatarImgHtml(url: string, letter: string, cls = "wx-avatar-img"): string {
+  return `<span class="avatar-fallback-letter">${escapeHtml(letter)}</span><img src="${escapeHtml(url)}" alt="" class="${cls}" draggable="false" onerror="this.remove()" />`;
+}
+
 function resolveExternalAvatarUrl(
   ext?: { manualAvatarUrl?: string | null } | null
 ): string | undefined {
@@ -4751,7 +4760,7 @@ function renderAvatarPickerHtml(opts: {
   saving: boolean;
 }): string {
   const preview = opts.previewUrl
-    ? `<img src="${escapeHtml(opts.previewUrl)}" alt="" class="manual-avatar-preview-img" draggable="false" />`
+    ? avatarImgHtml(opts.previewUrl, opts.fallbackText, "manual-avatar-preview-img")
     : `<span>${escapeHtml(opts.fallbackText)}</span>`;
   return `
     <div class="manual-avatar-row">
@@ -4777,7 +4786,8 @@ function renderMemberAvatarNode(
 ): string {
   if (externalKind) {
     if (externalAvatarUrl) {
-      return `<div class="avatar has-photo ${escapeHtml(extraClass)}"><img src="${escapeHtml(externalAvatarUrl)}" class="avatar-photo" alt="" draggable="false" /></div>`;
+      const extInitial = Array.from(fallbackName.trim())[0]?.toUpperCase() || "A";
+      return `<div class="avatar has-photo ${escapeHtml(extraClass)}">${avatarImgHtml(externalAvatarUrl, extInitial, "avatar-photo")}</div>`;
     }
     const extCls = externalKind === "openai_api" ? "ext-api" : "ext-cli";
     const badge = externalKind === "openai_api" ? "API" : "CLI";
@@ -4786,7 +4796,8 @@ function renderMemberAvatarNode(
   }
   const avUrl = resolveAccountAvatarUrl(acc);
   if (avUrl) {
-    return `<div class="avatar has-photo ${escapeHtml(extraClass)}"><img src="${escapeHtml(avUrl)}" class="avatar-photo" alt="" draggable="false" /></div>`;
+    const avInitial = Array.from((acc?.alias || fallbackName).trim())[0]?.toUpperCase() || "#";
+    return `<div class="avatar has-photo ${escapeHtml(extraClass)}">${avatarImgHtml(avUrl, avInitial, "avatar-photo")}</div>`;
   }
   const cls = acc ? acc.providerId : "custom";
   const initial = Array.from((acc?.alias || fallbackName).trim())[0]?.toUpperCase() || "#";
@@ -8823,7 +8834,7 @@ function renderAccountRowHtml(
 
   const resolvedAvatarUrl = resolveAccountAvatarUrl(acc);
   const avatarNodeHtml = resolvedAvatarUrl
-    ? `<div class="avatar has-photo"><img src="${escapeHtml(resolvedAvatarUrl)}" class="avatar-photo" alt="" draggable="false" /></div>`
+    ? `<div class="avatar has-photo">${avatarImgHtml(resolvedAvatarUrl, avatarText, "avatar-photo")}</div>`
     : `<div class="${avatarClass}">${escapeHtml(avatarText)}</div>`;
 
   const showManualAliasHint =
@@ -9057,7 +9068,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
           <div class="wx-chat-avatar ${isAlertSub ? "warn" : ""}">
             ${(() => {
               const av = resolveAccountAvatarUrl(acc);
-              return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" draggable="false" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
+              return av ? avatarImgHtml(av, computeAvatarText(acc)) : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
             })()}
             <span class="wx-micro-badge">${renderProviderLogo(prov, "wx-micro-logo")}</span>
             ${unread > 0 ? renderUnreadBadgeHtml(unread) : renderPresencePip(presence)}
@@ -9114,7 +9125,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       html: `
         <div class="wx-chat-row wx-mob-chat-row" data-mobile-ext-chat-id="${escapeHtml(ext.id)}">
           <div class="wx-chat-avatar wx-ext-avatar">
-            ${ext.manualAvatarUrl ? `<img src="${escapeHtml(ext.manualAvatarUrl)}" alt="" class="wx-avatar-img" draggable="false" />` : `<span>${escapeHtml(Array.from(ext.name.trim())[0] || "A")}</span>`}
+            ${ext.manualAvatarUrl ? avatarImgHtml(ext.manualAvatarUrl, Array.from(ext.name.trim())[0] || "A") : `<span>${escapeHtml(Array.from(ext.name.trim())[0] || "A")}</span>`}
           </div>
           <div class="wx-chat-body">
             <div class="wx-chat-top">
@@ -10214,7 +10225,7 @@ function renderNativeDirectStageCard(
     : acc.proxyUrl ?? "";
   const stageAvatarUrl = resolveAccountAvatarUrl(acc);
   const avatarHtml = stageAvatarUrl
-    ? `<img src="${escapeHtml(stageAvatarUrl)}" alt="" class="cue-stage-avatar-img" />`
+    ? `<img src="${escapeHtml(stageAvatarUrl)}" alt="" class="cue-stage-avatar-img" onerror="this.style.display='none'" />`
     : `<div class="stage-logo-tile">${renderProviderLogo(provider)}</div>`;
 
   const authBadge = isAuthed
@@ -10256,7 +10267,7 @@ function renderNativeDirectStageCard(
   if (isAuthed) {
     const headerAvatarUrl = resolveAccountAvatarUrl(acc);
     const headerAvatar = headerAvatarUrl
-      ? `<img src="${escapeHtml(headerAvatarUrl)}" alt="" class="cue-direct-avatar" />`
+      ? `<img src="${escapeHtml(headerAvatarUrl)}" alt="" class="cue-direct-avatar" onerror="this.style.display='none'" />`
       : `<div class="cue-direct-logo">${renderProviderLogo(provider)}</div>`;
     const cueQuotaLabel = acc.quotaDetail
       ? [

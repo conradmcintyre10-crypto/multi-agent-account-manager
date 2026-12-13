@@ -1317,6 +1317,16 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
         window.__maamApiEmail = clean;
       }
     };
+    const recordAvatar = (raw) => {
+      if (typeof raw !== 'string') return;
+      let v = raw.trim().replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
+      if (v.startsWith('//')) v = 'https:' + v;
+      if ((v.startsWith('https://') || v.startsWith('data:image/')) && v.length < 480000 && !/\s/.test(v)) {
+        window.__maamApiAvatar = v;
+      }
+    };
+    window.__maamRecordAvatar = recordAvatar;
+    const AVATAR_KEYS = ['avatar_url','avatarUrl','profile_pic_url','profilePictureUrl','profile_picture_url','profilePicture','avatar','picture','image_url','imageUrl','photo_url','photoUrl','head_url','headUrl','icon_url'];
     const inspectNode = (node, depth, skipSub) => {
       if (!node || typeof node !== 'object' || depth > 8) return;
       if (Array.isArray(node)) {
@@ -1326,6 +1336,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       for (const ek of ['email', 'user_email', 'userEmail', 'contact_email', 'primary_email']) {
         if (typeof node[ek] === 'string' && node[ek].includes('@')) recordEmail(node[ek]);
       }
+      for (const ak of AVATAR_KEYS) recordAvatar(node[ak]);
       let nextSkip = Boolean(skipSub);
       if (!nextSkip) {
         const mapped = mapSub(node);
@@ -1339,7 +1350,12 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     };
     const inspectText = (txt) => {
       if (typeof txt !== 'string' || txt.length < 2 || txt.length > 400000) return;
-      if (!/percent_used|percentUsed|quota_status|quotaStatus|usage_row_value_label|usageRowValueLabel|email|credits|billing|subscription|harkTokens|dailyLimit|poolLimit|meters/i.test(txt)) return;
+      if (/avatar|profile_pic|profilePicture|picture|photo_url|image_url/i.test(txt)) {
+        const avRe = /\\?"(?:avatar_url|avatarUrl|profile_pic_url|profilePictureUrl|profile_picture_url|profilePicture|avatar|picture|image_url|imageUrl|photo_url|photoUrl|head_url|headUrl)\\?"\s*:\s*\\?"((?:https?:)?\/\/[^"\\\s]+|data:image\/[^"\\\s]+)\\?"/g;
+        let am;
+        while ((am = avRe.exec(txt)) !== null) recordAvatar(am[1]);
+      }
+      if (!/percent_used|percentUsed|quota_status|quotaStatus|usage_row_value_label|usageRowValueLabel|email|credits|billing|subscription|harkTokens|dailyLimit|poolLimit|meters|avatar|profile/i.test(txt)) return;
       try { inspectNode(JSON.parse(txt), 0, false); return; } catch (_) {}
       const lines = txt.split('\n');
       for (let i = 0; i < lines.length && i < 200; i++) {
@@ -1387,9 +1403,13 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
           const r1 = await origFetch.call(window, '/api/client-version', { credentials: 'same-origin', cache: 'no-store' });
           if (r1 && r1.status === 401) { markAuthInvalid(); return; }
           if (r1 && r1.ok) {
+            try { r1.clone().text().then(inspectText).catch(() => {}); } catch (_) {}
             const r2 = await origFetch.call(window, '/api/auth/check', { method: 'POST', credentials: 'include', cache: 'no-store' });
             if (r2 && (r2.status === 401 || r2.status === 403)) { markAuthInvalid(); return; }
-            if (r2 && r2.ok) { markAuthOk(); return; }
+            if (r2 && r2.ok) {
+              try { r2.clone().text().then(inspectText).catch(() => {}); } catch (_) {}
+              markAuthOk(); return;
+            }
           }
         } else if (initHost.endsWith('hark.com')) {
           const r = await origFetch.call(window, '/api/profile', { credentials: 'include', cache: 'no-store' });
@@ -1417,6 +1437,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
             const j = await r.json().catch(() => null);
             if (j && j.userId) {
               if (typeof j.email === 'string' && j.email.includes('@')) window.__maamApiEmail = j.email.trim().toLowerCase();
+              recordAvatar(j.avatar || j.avatar_url || j.avatarUrl || j.picture);
               markAuthOk();
               return;
             }
@@ -1432,6 +1453,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
             if (j && j.message === 'success' && uid) {
               const nm = String(j.data.screen_name || j.data.name || j.data.mobile || '').trim();
               if (nm) window.__maamApiEmail = nm;
+              recordAvatar(j.data.avatar_url || j.data.avatarUrl || j.data.avatar);
               markAuthOk();
               return;
             }
@@ -1553,7 +1575,107 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     if (bm) cands.push(...bm);
     const clean = cands.map((x) => String(x).toLowerCase()).filter((x) => !bad.test(x) && !x.endsWith('@example.com'));
     const foundEmail = clean.find((e) => !providerMail.test(e)) || clean[0] || '';
-    return JSON.stringify({ auth: true, loggedOut: false, staleSession: false, typed, email: foundEmail, avatar: '', quotaText, quotaPct, quotaDetail: detail });
+    const extractAvatar = () => {
+      if (window.__maamAvatarData) return window.__maamAvatarData;
+      try {
+        if (Array.isArray(self.__next_f)) {
+          const avRe = /\\?"(?:avatar_url|avatarUrl|profile_pic_url|profilePictureUrl|profile_picture_url|profilePicture|avatar|picture|image_url|imageUrl|photo_url|photoUrl|head_url|headUrl)\\?"\s*:\s*\\?"((?:https?:)?\/\/[^"\\\s]+)\\?"/g;
+          for (const entry of self.__next_f) {
+            const chunkStr = Array.isArray(entry) && typeof entry[1] === 'string' ? entry[1] : (typeof entry === 'string' ? entry : '');
+            if (!chunkStr || chunkStr.length > 240000 || !/avatar|profile_pic|picture|photo/i.test(chunkStr)) continue;
+            let am;
+            while ((am = avRe.exec(chunkStr)) !== null) {
+              if (typeof window.__maamRecordAvatar === 'function') window.__maamRecordAvatar(am[1]);
+            }
+            if (window.__maamApiAvatar) break;
+          }
+        }
+      } catch (_) {}
+      const selectors = [
+        '[data-hatch-media-owner="avatar-layer"]',
+        '[data-hatch-avatar-host]:not([data-hatch-avatar-host-hidden="true"]) img',
+        '[data-hatch-avatar-host]:not([data-hatch-avatar-host-hidden="true"]) video',
+        '[data-hatch-avatar-host] img',
+        '[data-hatch-avatar-host] video',
+        '[data-hatch-avatar-media-static] img',
+        '[class*="hatch-avatar"] img',
+        '[data-avatar-parity-side] img',
+        '[data-testid*="avatar" i] img',
+        'header [class*="avatar" i] img',
+        'nav [class*="avatar" i] img',
+        'button[aria-label*="Profile" i] img',
+        'button[aria-label*="Account" i] img',
+        'img[src^="blob:"]',
+        '[class*="avatar" i] img',
+        'img[alt*="avatar" i]',
+        'img[src*="avatar" i]'
+      ];
+      let target = null;
+      for (const sel of selectors) {
+        const isHatch = sel.includes('hatch');
+        for (const el of document.querySelectorAll(sel)) {
+          if (el.closest && el.closest('.landing-rebus-avatar-slot')) continue;
+          const r = el.getBoundingClientRect();
+          if (!isHatch && (r.width < 14 || r.height < 14 || r.width > 520 || Math.abs(r.width - r.height) > 64)) continue;
+          if (isHatch && r.width > 520) continue;
+          if (el.tagName === 'IMG' && el.complete && el.naturalWidth > 0) { target = el; break; }
+          if (el.tagName === 'VIDEO' && el.readyState >= 2 && el.videoWidth > 0) { target = el; break; }
+        }
+        if (target) break;
+      }
+      const apiAvatar = window.__maamApiAvatar || '';
+      if (!target) return apiAvatar;
+      const srcKey = target.currentSrc || target.src || target.poster || '';
+      if (srcKey && window.__maamAvatarKey === srcKey && window.__maamAvatarData) return window.__maamAvatarData;
+      try {
+        const sw = target.tagName === 'VIDEO' ? target.videoWidth : target.naturalWidth;
+        const sh = target.tagName === 'VIDEO' ? target.videoHeight : target.naturalHeight;
+        if (sw && sh) {
+          const size = 96;
+          const canvas = document.createElement('canvas');
+          canvas.width = size; canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            const side = Math.min(sw, sh);
+            ctx.drawImage(target, (sw - side) / 2, (sh - side) / 2, side, side, 0, 0, size, size);
+            const px = ctx.getImageData(0, 0, size, size).data;
+            let visible = 0;
+            for (let i = 3; i < px.length; i += 64) { if (px[i] > 12) { visible++; if (visible >= 4) break; } }
+            if (visible >= 4) {
+              let dataUrl = canvas.toDataURL('image/webp', 0.86);
+              if (!dataUrl || dataUrl.length < 32) dataUrl = canvas.toDataURL('image/png');
+              if (dataUrl && dataUrl.startsWith('data:image/') && dataUrl.length < 120000) {
+                window.__maamAvatarKey = srcKey;
+                window.__maamAvatarData = dataUrl;
+                return dataUrl;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+      // Canvas tainted (cross-origin) or failed: convert via fetch in this
+      // credentialed session; result lands in __maamAvatarData for next tick.
+      const fetchSrc = srcKey && (srcKey.startsWith('https://') || srcKey.startsWith('blob:')) ? srcKey : apiAvatar;
+      if (fetchSrc && window.__maamAvatarFetchKey !== fetchSrc) {
+        window.__maamAvatarFetchKey = fetchSrc;
+        fetch(fetchSrc, { credentials: 'include' }).then((r) => (r && r.ok ? r.blob() : null)).then((blob) => {
+          if (!blob || blob.size > 340000 || !(blob.type || '').startsWith('image/')) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const du = String(reader.result || '');
+            if (du.startsWith('data:image/') && du.length < 480000) {
+              window.__maamAvatarKey = srcKey;
+              window.__maamAvatarData = du;
+            }
+          };
+          reader.readAsDataURL(blob);
+        }).catch(() => {});
+      }
+      if (apiAvatar) return apiAvatar;
+      return srcKey && srcKey.startsWith('https://') ? srcKey : '';
+    };
+    const avatar = extractAvatar();
+    return JSON.stringify({ auth: true, loggedOut: false, staleSession: false, typed, email: foundEmail, avatar, quotaText, quotaPct, quotaDetail: detail });
   } catch (_) {
     return JSON.stringify({ auth: false, loggedOut: false, staleSession: false, typed: '', email: '', avatar: '', quotaText: '', quotaPct: null, quotaDetail: null });
   }

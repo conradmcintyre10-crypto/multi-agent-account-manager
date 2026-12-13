@@ -12462,3 +12462,8 @@ body.wx-col-resizing * {
 :root[data-theme="dark"] .desktop-shell .middle-column {
   background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(20,22,28,.9));
 }
+
+/* Avatar image over letter tile: broken remote avatar removes itself (onerror) revealing the letter. */
+.wx-chat-avatar, .wx-contact-avatar, .wx-drawer-grid-avatar, .avatar, .wx-gg-cell, .manual-avatar-preview { position: relative; overflow: hidden; }
+.wx-avatar-img, .avatar-photo, .wx-gg-img, .manual-avatar-preview-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.avatar-fallback-letter { display: inline-flex; align-items: center; justify-content: center; }
