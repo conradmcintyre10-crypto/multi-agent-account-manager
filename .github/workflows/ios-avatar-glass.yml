@@ -42,7 +42,9 @@ jobs:
             src-tauri/src/lib.rs \
             src-tauri/src/session_manager.rs \
             src-tauri/src/storage.rs \
-            src-tauri/src/sync_bundle.rs; do
+            src-tauri/src/sync_bundle.rs \
+            src-tauri/src/protocol_xiaodou.rs \
+            src-tauri/plugins/account-session/ios/Sources/AccountWebViewController.swift; do
             cp "overlay/$f" "build/$f"
             echo "overlay: $f"
           done
